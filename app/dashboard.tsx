@@ -56,11 +56,11 @@ function TacticalMap({ map, utilityPoints, operatorPoints, focusedZone }: {
             <path className="map-outline" d={map.outline} />
             {map.rooms.map((room) => <path key={room} className="map-room" d={room} />)}
             {!operatorPoints && utilityPoints.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="22" fill={`url(#${detailsId}-${p.ability})`}>
-              <title>{abilities[p.ability].agent} {abilities[p.ability].name} · {zoneName(map, p.zone)} · {clock(p.second)} elapsed</title>
+              <title>{`${abilities[p.ability].agent} ${abilities[p.ability].name} · ${zoneName(map, p.zone)} · ${clock(p.second)} elapsed`}</title>
             </circle>)}
             {operatorPoints?.map((p, i) => p.sightline && <line key={i} className={`sightline ${p.openingPick ? "line-opening" : p.kill ? "line-kill" : ""}`}
               x1={p.x} y1={p.y} x2={p.sightline.x} y2={p.sightline.y}>
-              <title>{zoneName(map, p.zone)} · ${clock(p.second)} elapsed</title>
+              <title>{`${zoneName(map, p.zone)} · ${clock(p.second)} elapsed`}</title>
             </line>)}
             {highlight && <circle className="zone-highlight" cx={highlight.x} cy={highlight.y} r="27" />}
           </svg>
