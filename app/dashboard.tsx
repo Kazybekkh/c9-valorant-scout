@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Activity, ArrowUpRight, ChevronDown, Clock3, Cloud, Crosshair, Database, Flag, Layers3, MapPinned, Radar, ScanLine, Shield, Target } from "lucide-react";
 import { groupOperatorLocations, maps, mapViewBox, type ScoutMap } from "../lib/maps";
-import { abilities, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type RoundPhase, type ScoutData, type Side } from "../lib/scouting";
+import { oppositeSide, readFilters, updateFilterUrl, type Filters } from "../lib/filters";
+import { abilities, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type RoundPhase, type ScoutData } from "../lib/scouting";
 
 const views = [
   { id: "utility", name: "Opponent utility", icon: Layers3 },
@@ -16,6 +17,7 @@ const minPatternRounds = 5;
 type OperatorPoint = ReturnType<typeof summarizeOperator>["points"][number];
 const countLabel = (count: number) => `Based on ${count} ${count === 1 ? "round" : "rounds"}`;
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+const timeRange = (start: number, end: number | null) => end === null ? `${clock(start)}+` : `${clock(start)}–${clock(end)}`;
 
 function TacticalMap({ map, utilityPoints, operatorPoints }: { map: ScoutMap; utilityPoints: { x: number; y: number }[]; operatorPoints?: OperatorPoint[] }) {
   const detailsId = useId();
@@ -136,7 +138,7 @@ function OperatorTiming({ summary, map, phase }: { summary: ReturnType<typeof su
       </div>
       <ul className="time-list">
         {summary.bins.map((bin) => <li key={bin.start}>
-          <div className="time-line"><span className="mono">{clock(bin.start)}–{clock(bin.end)}</span><strong>{bin.setupCount} {bin.setupCount === 1 ? "setup" : "setups"}</strong></div>
+          <div className="time-line"><span className="mono">{timeRange(bin.start, bin.end)}</span><strong>{bin.setupCount} {bin.setupCount === 1 ? "setup" : "setups"}</strong></div>
           <div className="bar-track" aria-hidden="true"><div style={{ width: `${bin.setupCount / highest * 100}%` }} /></div>
           <span className="time-rounds mono">{countLabel(bin.roundCount)}</span>
         </li>)}
@@ -152,13 +154,28 @@ function OperatorTiming({ summary, map, phase }: { summary: ReturnType<typeof su
   );
 }
 
-export default function Dashboard({ matchups }: { matchups: Record<string, ScoutData> }) {
-  const [opponentId, setOpponentId] = useState<string>(opponents[0].id);
-  const [mapName, setMapName] = useState<string>(maps[0].name);
-  const [side, setSide] = useState<Side | "all">("all");
-  const [phase, setPhase] = useState<RoundPhase>("all");
-  const [view, setView] = useState<(typeof views)[number]["id"]>("utility");
-  const [ability, setAbility] = useState<Ability | "all">("all");
+export default function Dashboard({ matchups, initialFilters }: { matchups: Record<string, ScoutData>; initialFilters: Filters }) {
+  const [filters, setFilters] = useState(initialFilters);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    function sync() {
+      const { searchParams } = new URL(window.location.href);
+      setFilters(readFilters((key) => searchParams.get(key)));
+    }
+    sync();
+    setReady(true);
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+
+  function change<K extends keyof Filters>(key: K, value: Filters[K]) {
+    if (!ready || filters[key] === value) return;
+    const next = { ...filters, [key]: value };
+    window.history.pushState(null, "", updateFilterUrl(new URL(window.location.href), next));
+    setFilters(next);
+  }
+
+  const { opponent: opponentId, map: mapName, side, phase, tab: view, utility: ability } = filters;
   const opponent = opponents.find((team) => team.id === opponentId) ?? opponents[0];
   const map = maps.find((item) => item.name === mapName) ?? maps[0];
   const data = matchups[`${opponent.id}:${map.name}`];
@@ -192,26 +209,30 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
         </section>
 
         <section className="filters" aria-label="Scouting filters">
-          <label className="filter"><span className="mono">OPPONENT</span><span className="filter-control"><Target size={16} /><select value={opponentId} onChange={(event) => setOpponentId(event.target.value)}>
+          <label className="filter"><span className="mono">OPPONENT</span><span className="filter-control"><Target size={16} /><select disabled={!ready} value={opponentId} onChange={(event) => change("opponent", event.target.value)}>
             {opponents.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
           </select><ChevronDown size={15} /></span></label>
-          <label className="filter"><span className="mono">MAP</span><span className="filter-control"><MapPinned size={16} /><select value={mapName} onChange={(event) => setMapName(event.target.value)}>
+          <label className="filter"><span className="mono">MAP</span><span className="filter-control"><MapPinned size={16} /><select disabled={!ready} value={mapName} onChange={(event) => change("map", event.target.value)}>
             {maps.map((item) => <option key={item.name}>{item.name}</option>)}
           </select><ChevronDown size={15} /></span></label>
-          <label className="filter"><span className="mono">OPPONENT SIDE</span><span className="filter-control"><Shield size={16} /><select value={side} onChange={(event) => setSide(event.target.value as Side | "all")}>
+          <label className="filter"><span className="mono">{isOwn ? "CLOUD9 SIDE" : "OPPONENT SIDE"}</span><span className="filter-control"><Shield size={16} />
+            <select disabled={!ready} value={isOwn ? oppositeSide(side) : side} onChange={(event) => {
+              const selectedSide = event.target.value as Filters["side"];
+              change("side", isOwn ? oppositeSide(selectedSide) : selectedSide);
+            }}>
             <option value="all">Both sides</option><option value="attack">Attack</option><option value="defense">Defense</option>
           </select><ChevronDown size={15} /></span></label>
-          <label className="filter"><span className="mono">ROUND TIME</span><span className="filter-control"><Clock3 size={16} /><select value={phase} onChange={(event) => setPhase(event.target.value as RoundPhase)}>
+          <label className="filter"><span className="mono">ROUND TIME</span><span className="filter-control"><Clock3 size={16} /><select disabled={!ready} value={phase} onChange={(event) => change("phase", event.target.value as RoundPhase)}>
             {phaseKeys.map((key) => {
               const { name, start, end } = roundPhases[key];
-              return <option key={key} value={key}>{key === "all" ? name : `${name} · ${clock(start)}–${clock(end)}`}</option>;
+              return <option key={key} value={key}>{key === "all" ? name : `${name} · ${timeRange(start, end)}`}</option>;
             })}
           </select><ChevronDown size={15} /></span></label>
           <div className="round-total"><Activity size={19} /><div><strong>{rounds.length}</strong><span className="mono">ROUNDS IN VIEW</span></div></div>
         </section>
 
         <nav className="view-nav" aria-label="Scouting views">
-          {views.map(({ id, name, icon: Icon }) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}><Icon size={16} /> {name}</button>)}
+          {views.map(({ id, name, icon: Icon }) => <button key={id} type="button" disabled={!ready} aria-pressed={view === id} onClick={() => change("tab", id)}><Icon size={16} /> {name}</button>)}
         </nav>
 
         <div className="workspace">
@@ -225,8 +246,8 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
               <span className="round-tag mono">{countLabel(current.roundCount)}</span>
             </div>
             {!isOperator && <div className="ability-filter" aria-label="Filter utility by ability">
-              <button type="button" aria-pressed={ability === "all"} onClick={() => setAbility("all")}>All utility</button>
-              {abilityKeys.map((key) => <button key={key} type="button" aria-pressed={ability === key} onClick={() => setAbility(key)} title={abilities[key].agent}>{abilities[key].name}</button>)}
+              <button type="button" disabled={!ready} aria-pressed={ability === "all"} onClick={() => change("utility", "all")}>All utility</button>
+              {abilityKeys.map((key) => <button key={key} type="button" disabled={!ready} aria-pressed={ability === key} onClick={() => change("utility", key)} title={abilities[key].agent}>{abilities[key].name}</button>)}
             </div>}
             <TacticalMap key={`${opponent.id}:${mapName}:${side}:${phase}:${view}`} map={map}
               utilityPoints={isOwn ? own.points : utility.points} operatorPoints={isOperator ? operator.points : undefined} />
@@ -236,7 +257,7 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
                 {isOperator ? <><span><i className="legend-setup" /> Setup location</span><span><i className="legend-kill" /> Location with kill</span></> :
                   <><span>Low</span><i className="legend-heat" /><span>High density</span></>}
               </div>
-              <span>{current.points.length} {isOperator ? "setups" : "placements"}</span>
+              <span>{current.points.length} {isOperator ? current.points.length === 1 ? "setup" : "setups" : current.points.length === 1 ? "placement" : "placements"}</span>
             </div>
           </section>
           {isOperator ? <OperatorTiming summary={operator} map={map} phase={phase} /> :

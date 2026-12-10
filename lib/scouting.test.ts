@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { oppositeSide, readFilters, updateFilterUrl } from "./filters.ts";
 import { groupOperatorLocations, maps } from "./maps.ts";
 import { getScoutData, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
 
@@ -75,4 +76,22 @@ test("overlapping Operator setups share a marker without losing times, kills, or
   assert.deepEqual(groups[0].setups.map(({ second, kill, roundId }) => [second, kill, roundId]),
     [[13, false, "first"], [53, true, "first"], [19, false, "second"]]);
   assert.deepEqual(groups[1].setups, [profile.points[3]]);
+});
+
+test("Operator timing excludes invalid seconds and puts extended-round setups in their own bin", () => {
+  const summary = summarizeOperator([{ ...rounds[0], events: [-1, NaN, Infinity, 100, 101, 125].map((second) => ({ ...setup, second })) }], "late");
+  assert.deepEqual(summary.points.map(({ second }) => second), [100, 101, 125]);
+  assert.deepEqual(summary.bins.slice(-2).map(({ start, end, setupCount }) => [start, end, setupCount]),
+    [[80, 100, 1], [101, null, 2]]);
+});
+
+test("filter links round trip all selections, preserve unrelated parameters, and validate unknown values", () => {
+  const url = new URL("https://example.test/?opponent=g2&map=haven&side=defense&tab=cloud9&phase=late&utility=trapwire&utm=demo#scout");
+  const filters = readFilters((key) => url.searchParams.get(key));
+  assert.deepEqual(filters, { opponent: "g2", map: "Haven", side: "defense", tab: "cloud9", phase: "late", utility: "trapwire" });
+  assert.equal(oppositeSide(filters.side), "attack");
+  const href = updateFilterUrl(url, filters);
+  assert.ok(href.includes("utm=demo") && href.endsWith("#scout"));
+  assert.deepEqual(readFilters((key) => url.searchParams.get(key)), filters);
+  assert.deepEqual(readFilters(() => "__proto__"), readFilters(() => null));
 });

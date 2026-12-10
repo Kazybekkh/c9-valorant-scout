@@ -17,10 +17,10 @@ export const abilities = {
 export type Ability = keyof typeof abilities;
 export type Side = "attack" | "defense";
 export const roundPhases = {
-  all: { name: "Full round", start: 0, end: 100 },
+  all: { name: "Full round", start: 0, end: null },
   early: { name: "Early", start: 0, end: 19 },
   mid: { name: "Mid", start: 20, end: 59 },
-  late: { name: "Late", start: 60, end: 100 },
+  late: { name: "Late", start: 60, end: null },
 } as const;
 export type RoundPhase = keyof typeof roundPhases;
 type Team = "opponent" | "cloud9";
@@ -99,7 +99,8 @@ const sampleSource: ScoutSource = (opponentId, mapName) => {
 export const getScoutData: ScoutSource = sampleSource;
 
 function inPhase(second: number, phase: RoundPhase) {
-  return phase === "all" || (second >= roundPhases[phase].start && second <= roundPhases[phase].end);
+  const { start, end } = roundPhases[phase];
+  return Number.isFinite(second) && second >= start && (end === null || second <= end);
 }
 
 export function summarizeUtility(rounds: Round[], team: Team, ability: Ability | "all" = "all", phase: RoundPhase = "all") {
@@ -127,13 +128,16 @@ export function summarizeOperator(rounds: Round[], phase: RoundPhase = "all") {
   const matchingRounds = new Set<string>();
   const bins = Array.from({ length: 5 }, (_, i) =>
     ({ start: i * 20, end: i === 4 ? 100 : i * 20 + 19, setupCount: 0, roundIds: new Set<string>() }));
+  const overflow = { start: 101, end: null, setupCount: 0, roundIds: new Set<string>() };
   const zones = new Map<ZoneKey, Set<string>>();
   for (const round of rounds) {
     for (const event of round.events) {
-      if (event.kind !== "operator" || event.team !== "opponent" || !inPhase(event.second, phase)) continue;
-      points.push({ ...event, roundId: round.id });
+      if (event.kind !== "operator" || event.team !== "opponent" || event.second < 0 || !Number.isFinite(event.second)) continue;
+      const second = Math.floor(event.second);
+      if (!inPhase(second, phase)) continue;
+      points.push({ ...event, second, roundId: round.id });
       matchingRounds.add(round.id);
-      const bin = bins[Math.min(bins.length - 1, Math.floor(event.second / 20))];
+      const bin = second > 100 ? overflow : bins[Math.min(bins.length - 1, Math.floor(second / 20))];
       bin.setupCount++;
       bin.roundIds.add(round.id);
       const zoneRounds = zones.get(event.zone) ?? new Set<string>();
@@ -143,7 +147,7 @@ export function summarizeOperator(rounds: Round[], phase: RoundPhase = "all") {
   }
   return {
     points, roundCount: matchingRounds.size,
-    bins: bins.filter(({ start }) => inPhase(start, phase))
+    bins: (overflow.setupCount ? [...bins, overflow] : bins).filter(({ start }) => inPhase(start, phase))
       .map(({ start, end, setupCount, roundIds }) => ({ start, end, setupCount, roundCount: roundIds.size })),
     zones: [...zones].map(([zone, roundIds]) => ({ zone, roundCount: roundIds.size })).sort((a, b) => b.roundCount - a.roundCount),
   };
