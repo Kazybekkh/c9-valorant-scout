@@ -112,7 +112,7 @@ test("coaching distinguishes attack, defense, and lane denial", () => {
   const haven = maps.find((map) => map.name === "Haven")!;
   assert.match(counterplay(haven, "cSite", "nanoswarm", "defense", false), /C Long.*defuse/);
   assert.match(counterplay(haven, "cSite", "nanoswarm", "attack", false), /plant path at C Site/);
-  assert.match(counterplay(haven, "bEntry", "nanoswarm", "attack", false), /lane denial.*Garage/);
+  assert.match(counterplay(haven, "bEntry", "nanoswarm", "attack", false), /Garage.*lane denial/);
   assert.notEqual(counterplay(haven, "bEntry", "trapwire", "attack", true), counterplay(haven, "bEntry", "turret", "defense", true));
 });
 
