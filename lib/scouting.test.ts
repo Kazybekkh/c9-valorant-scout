@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { counterplay } from "./coaching.ts";
 import { oppositeSide, readFilters, updateFilterUrl } from "./filters.ts";
-import { groupOperatorLocations, maps } from "./maps.ts";
-import { getScoutData, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
+import { groupMapLocations, maps } from "./maps.ts";
+import { getScoutData, habitImpact, operatorMobility, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
 
 test("every opponent/map combination has repeatable sample data for both sides", () => {
   for (const opponent of opponents) {
@@ -14,7 +15,9 @@ test("every opponent/map combination has repeatable sample data for both sides",
       assert.equal(data.rounds.filter((round) => round.side === "defense").length, 24);
       assert.ok(summarizeUtility(data.rounds, "opponent").roundCount > 0);
       assert.ok(summarizeUtility(data.rounds, "cloud9").roundCount > 0);
-      assert.ok(summarizeOperator(data.rounds).roundCount > 0);
+      const operator = summarizeOperator(data.rounds);
+      assert.ok(operator.roundCount / data.rounds.length >= 0.25 && operator.roundCount / data.rounds.length <= 0.4);
+      assert.ok(operator.points.every((point) => point.sightline && point.match?.patch && (!point.openingPick || point.kill)));
     }
   }
 });
@@ -71,7 +74,7 @@ test("overlapping Operator setups share a marker without losing times, kills, or
     { ...rounds[0], events: [{ ...setup, second: 13 }, { ...setup, second: 53, kill: true }] },
     { ...rounds[1], events: [{ ...setup, x: setup.x + 2, y: setup.y - 3 }, { ...setup, x: setup.x + 45 }] },
   ]);
-  const groups = groupOperatorLocations(profile.points);
+  const groups = groupMapLocations(profile.points);
   assert.equal(groups.length, 2);
   assert.deepEqual(groups[0].setups.map(({ second, kill, roundId }) => [second, kill, roundId]),
     [[13, false, "first"], [53, true, "first"], [19, false, "second"]]);
@@ -94,4 +97,29 @@ test("filter links round trip all selections, preserve unrelated parameters, and
   assert.ok(href.includes("utm=demo") && href.endsWith("#scout"));
   assert.deepEqual(readFilters((key) => url.searchParams.get(key)), filters);
   assert.deepEqual(readFilters(() => "__proto__"), readFilters(() => null));
+});
+
+test("Cloud9 habit impact separates wins when a placement was present or absent", () => {
+  assert.deepEqual(habitImpact(rounds, "trapwire", "aEntry", "early"), {
+    habits: { rounds: 1, wins: 1 }, other: { rounds: 1, wins: 0 },
+  });
+  assert.deepEqual(habitImpact(rounds, "trapwire", "aEntry", "late"), {
+    habits: { rounds: 0, wins: 0 }, other: { rounds: 2, wins: 1 },
+  });
+});
+
+test("coaching distinguishes attack, defense, and lane denial", () => {
+  const haven = maps.find((map) => map.name === "Haven")!;
+  assert.match(counterplay(haven, "cSite", "nanoswarm", "defense", false), /C Long.*defuse/);
+  assert.match(counterplay(haven, "cSite", "nanoswarm", "attack", false), /plant path at C Site/);
+  assert.match(counterplay(haven, "bEntry", "nanoswarm", "attack", false), /lane denial.*Garage/);
+  assert.notEqual(counterplay(haven, "bEntry", "trapwire", "attack", true), counterplay(haven, "bEntry", "turret", "defense", true));
+});
+
+test("Operator movement tracks distinct callouts per round and timing buckets filter points", () => {
+  const sample: Round[] = [{ ...rounds[0], events: [setup, { ...setup, zone: "bHold", second: 41 }] }];
+  const mobility = operatorMobility(summarizeOperator(sample).points);
+  assert.equal(mobility.opening[0].second, 19);
+  assert.equal(mobility.repositioned, 1);
+  assert.equal(summarizeOperator(sample, "all", { start: 40, end: 59 }).points[0].second, 41);
 });
