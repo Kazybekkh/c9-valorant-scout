@@ -5,7 +5,7 @@ import { Activity, ChevronDown, Clock3, Cloud, Crosshair, Database, Flag, Layers
 import { groupMapLocations, maps, mapViewBox, type ScoutMap } from "../lib/maps";
 import { oppositeSide, readFilters, updateFilterUrl, type Filters } from "../lib/filters";
 import { counterplay } from "../lib/coaching";
-import { abilities, habitImpact, leadingOperatorHolds, operatorMobility, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type Round, type RoundPhase, type ScoutData } from "../lib/scouting";
+import { abilities, habitImpact, leadingOperatorHolds, median, operatorMobility, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type Round, type RoundPhase, type ScoutData } from "../lib/scouting";
 
 const views = [
   { id: "utility", name: "Opponent utility", icon: Layers3 },
@@ -20,7 +20,10 @@ type UtilityPoint = ReturnType<typeof summarizeUtility>["points"][number];
 type Tendency = ReturnType<typeof summarizeUtility>["tendencies"][number];
 type Callout = keyof ScoutMap["zones"];
 const countLabel = (count: number) => `Based on ${count} ${count === 1 ? "round" : "rounds"}`;
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+function clock(seconds: number) {
+  const [whole, fraction] = String(seconds % 60).split(".");
+  return `${Math.floor(seconds / 60)}:${whole.padStart(2, "0")}${fraction ? `.${fraction}` : ""}`;
+}
 const timeRange = (start: number, end: number | null) => end === null ? `${clock(start)}+` : `${clock(start)}–${clock(end)}`;
 const zoneName = (map: ScoutMap, zone: Callout) => (map.zones[zone] ?? map.zones.mid).name;
 const rate = (hits: number, total: number) => total ? `${Math.round(100 * hits / total)}%` : "—";
@@ -195,9 +198,9 @@ function OperatorTiming({ summary, selectedSummary, full, map, phase, side, tota
       <div className="operator-counter operator-metrics">
         <div className="eyebrow"><Activity size={13} /> FULL-ROUND PROFILE</div>
         <p>Operator in <strong>{mobility.rounds}/{total}</strong> selected rounds ({rate(mobility.rounds, total)}).</p>
-        {first.length > 0 && <p>Median first hold: <strong>{clock(first[Math.round((first.length - 1) / 2)])}</strong>. Changed callout in <strong>{mobility.repositioned}/{mobility.rounds}</strong> Operator rounds.</p>}
+        {first.length > 0 && <p>Median first hold: <strong>{clock(median(first))}</strong>. Changed callout in <strong>{mobility.repositioned}/{mobility.rounds}</strong> Operator rounds.</p>}
         {full.points.length > 0 && <p>Kill recorded on <strong>{withKill}/{full.points.length}</strong> setups, not a shot conversion rate.</p>}
-        {openingPicks.length > 0 && <p><strong>{openingPicks.length}</strong> opening {openingPicks.length === 1 ? "pick" : "picks"}{openingTimes.length > 0 && <> · median <strong>{clock(openingTimes[Math.floor(openingTimes.length / 2)])}</strong> elapsed</>}.</p>}
+        {openingPicks.length > 0 && <p><strong>{openingPicks.length}</strong> opening {openingPicks.length === 1 ? "pick" : "picks"}{openingTimes.length > 0 && <> · median <strong>{clock(median(openingTimes))}</strong> elapsed</>}.</p>}
       </div>
       {leaders.map(({ zone, roundCount, times }) => {
         const quantile = (p: number) => times[Math.round((times.length - 1) * p)];
@@ -207,7 +210,7 @@ function OperatorTiming({ summary, selectedSummary, full, map, phase, side, tota
           <div className="eyebrow"><Target size={13} /> {leaders.length > 1 ? "TIED HOLD" : roundCount > 1 ? "MOST REPEATED HOLD" : "OBSERVED HOLD"}</div>
           <h3>{location}</h3>
           <PatternEvidence count={roundCount} />
-          <p>Median setup: <strong>{clock(quantile(.5))}</strong>. {window ? `Middle half: ${window} elapsed.` : "Too few setups for a useful timing window."}</p>
+          <p>Median setup: <strong>{clock(median(times))}</strong>. {window ? `Middle half: ${window} elapsed.` : "Too few setups for a useful timing window."}</p>
           <p>{side === "attack"
             ? `On C9 defense, don't solo re-peek the angle at ${location}. Break sight with a smoke and pair the retake swing.`
             : `Before crossing into ${location}, block the Operator's sightline${window ? ` around ${window} elapsed` : ""}. If the angle is still covered, take another lane rather than dry-peeking.`}</p>

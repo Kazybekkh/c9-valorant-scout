@@ -204,3 +204,8 @@ export function leadingOperatorHolds({ zones, points }: ReturnType<typeof summar
     times: points.filter(({ zone }) => zone === hold.zone).map(({ second }) => second).sort((a, b) => a - b),
   }));
 }
+
+export function median(sortedTimes: number[]) {
+  const middle = Math.floor(sortedTimes.length / 2);
+  return sortedTimes.length % 2 ? sortedTimes[middle] : (sortedTimes[middle - 1] + sortedTimes[middle]) / 2;
+}

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { counterplay } from "./coaching.ts";
 import { oppositeSide, readFilters, updateFilterUrl } from "./filters.ts";
 import { groupMapLocations, maps } from "./maps.ts";
-import { getScoutData, habitImpact, leadingOperatorHolds, operatorMobility, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
+import { getScoutData, habitImpact, leadingOperatorHolds, median, operatorMobility, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
 
 test("every opponent/map combination has repeatable sample data for both sides", () => {
   for (const opponent of opponents) {
@@ -78,6 +78,12 @@ test("tied Operator holds keep their own setup times", () => {
     { zone: "aEntry", roundCount: 2, times: [8, 10] },
     { zone: "midHold", roundCount: 2, times: [69, 72] },
   ]);
+});
+
+test("timing median averages both middle values for even samples", () => {
+  assert.equal(median([8, 10]), 9);
+  assert.equal(median([5, 10, 11, 22]), 10.5);
+  assert.equal(median([5, 10, 22]), 10);
 });
 
 test("overlapping Operator setups share a marker without losing times, kills, or round IDs", () => {
