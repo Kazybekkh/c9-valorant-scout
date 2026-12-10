@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { maps } from "./maps.ts";
+import { groupOperatorLocations, maps } from "./maps.ts";
 import { getScoutData, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
 
 test("every opponent/map combination has repeatable sample data for both sides", () => {
@@ -63,4 +63,16 @@ test("round phase filters both teams' placements and the Operator timing bins", 
   assert.deepEqual(late.points.map((p) => p.second), [60, 100]);
   assert.deepEqual(late.bins.map(({ start, end, roundCount }) => [start, end, roundCount]), [[60, 79, 1], [80, 100, 1]]);
   assert.equal(late.roundCount, 1);
+});
+
+test("overlapping Operator setups share a marker without losing times, kills, or round IDs", () => {
+  const profile = summarizeOperator([
+    { ...rounds[0], events: [{ ...setup, second: 13 }, { ...setup, second: 53, kill: true }] },
+    { ...rounds[1], events: [{ ...setup, x: setup.x + 2, y: setup.y - 3 }, { ...setup, x: setup.x + 45 }] },
+  ]);
+  const groups = groupOperatorLocations(profile.points);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0].setups.map(({ second, kill, roundId }) => [second, kill, roundId]),
+    [[13, false, "first"], [53, true, "first"], [19, false, "second"]]);
+  assert.deepEqual(groups[1].setups, [profile.points[3]]);
 });

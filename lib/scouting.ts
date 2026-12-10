@@ -123,7 +123,7 @@ export function summarizeUtility(rounds: Round[], team: Team, ability: Ability |
 }
 
 export function summarizeOperator(rounds: Round[], phase: RoundPhase = "all") {
-  const points: (Event & { kind: "operator" })[] = [];
+  const points: (Event & { kind: "operator"; roundId: string })[] = [];
   const matchingRounds = new Set<string>();
   const bins = Array.from({ length: 5 }, (_, i) =>
     ({ start: i * 20, end: i === 4 ? 100 : i * 20 + 19, setupCount: 0, roundIds: new Set<string>() }));
@@ -131,7 +131,7 @@ export function summarizeOperator(rounds: Round[], phase: RoundPhase = "all") {
   for (const round of rounds) {
     for (const event of round.events) {
       if (event.kind !== "operator" || event.team !== "opponent" || !inPhase(event.second, phase)) continue;
-      points.push(event);
+      points.push({ ...event, roundId: round.id });
       matchingRounds.add(round.id);
       const bin = bins[Math.min(bins.length - 1, Math.floor(event.second / 20))];
       bin.setupCount++;

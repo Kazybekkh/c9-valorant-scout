@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Activity, ArrowUpRight, ChevronDown, Clock3, Cloud, Crosshair, Database, Flag, Layers3, MapPinned, Radar, ScanLine, Shield, Target } from "lucide-react";
-import { maps, type ScoutMap } from "../lib/maps";
+import { groupOperatorLocations, maps, mapViewBox, type ScoutMap } from "../lib/maps";
 import { abilities, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type RoundPhase, type ScoutData, type Side } from "../lib/scouting";
 
 const views = [
@@ -13,42 +13,79 @@ const views = [
 const abilityKeys = Object.keys(abilities) as Ability[];
 const phaseKeys = Object.keys(roundPhases) as RoundPhase[];
 const minPatternRounds = 5;
-type MapPoint = { x: number; y: number; zone: keyof ScoutMap["zones"]; second: number; kill?: boolean };
+type OperatorPoint = ReturnType<typeof summarizeOperator>["points"][number];
 const countLabel = (count: number) => `Based on ${count} ${count === 1 ? "round" : "rounds"}`;
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-function TacticalMap({ map, points, operator }: { map: ScoutMap; points: MapPoint[]; operator: boolean }) {
+function TacticalMap({ map, utilityPoints, operatorPoints }: { map: ScoutMap; utilityPoints: { x: number; y: number }[]; operatorPoints?: OperatorPoint[] }) {
+  const detailsId = useId();
+  const [selected, setSelected] = useState<number | null>(null);
+  const groups = operatorPoints ? groupOperatorLocations(operatorPoints) : [];
+  const selectedGroup = selected === null ? undefined : groups[selected];
+  const selectedSetups = selectedGroup ? [...selectedGroup.setups].sort((a, b) => a.second - b.second) : [];
+  const { width, height } = mapViewBox;
+
   return (
-    <div className="map-stage">
-      <div className="map-tag mono"><span /> {map.name.toUpperCase()} / SCHEMATIC</div>
-      <svg className="compass" viewBox="0 0 32 43" aria-hidden="true">
-        <text x="16" y="10" textAnchor="middle">N</text><path d="M16 15L24 34L16 29L8 34Z" />
-      </svg>
-      <svg viewBox="0 0 560 350" className="field" role="img" aria-label={`${map.name} schematic with ${points.length} ${operator ? "Operator setups" : "utility placements"}`}>
-        <defs>
-          <radialGradient id="heat">
-            <stop offset="0%" stopColor="#ffce81" stopOpacity=".62" />
-            <stop offset="42%" stopColor="#ff9252" stopOpacity=".4" />
-            <stop offset="100%" stopColor="#ff663b" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <path className="map-outline" d={map.outline} />
-        {map.rooms.map((room) => <path key={room} className="map-room" d={room} />)}
-        {!operator && points.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="22" fill="url(#heat)" />)}
-        {Object.entries(map.zones).map(([key, zone]) => {
-          const site = /Site$/.test(key);
-          return <g key={key} className={site ? "site" : "map-label"}>
-            {site && <rect x={zone.x - 12} y={zone.y - 12} width="24" height="24" rx="4" />}
-            <text x={zone.x} y={site ? zone.y + 4 : zone.y - 13} textAnchor="middle">{site ? key[0].toUpperCase() : zone.name.toUpperCase()}</text>
-          </g>;
-        })}
-        {operator && points.map((p, i) =>
-          <circle key={i} cx={p.x} cy={p.y} r={p.kill ? 4 : 3} className={p.kill ? "op-kill" : "op-setup"}>
-            <title>{map.zones[p.zone].name} · {clock(p.second)} elapsed{p.kill ? " · kill recorded" : ""}</title>
-          </circle>)}
-      </svg>
-      <span className="map-scale mono" aria-hidden="true">MAP VIEW / 01</span>
-    </div>
+    <>
+      <div className="map-stage">
+        <div className="map-tag mono"><span /> {map.name.toUpperCase()} / SCHEMATIC</div>
+        <svg className="compass" viewBox="0 0 32 43" aria-hidden="true">
+          <text x="16" y="10" textAnchor="middle">N</text><path d="M16 15L24 34L16 29L8 34Z" />
+        </svg>
+        <div className="map-plot">
+          <svg viewBox={`0 0 ${width} ${height}`} className="field" role="img" aria-label={`${map.name} schematic with ${operatorPoints ? `${operatorPoints.length} Operator setups` : `${utilityPoints.length} utility placements`}`}>
+            <defs>
+              <radialGradient id="heat">
+                <stop offset="0%" stopColor="#ffce81" stopOpacity=".62" />
+                <stop offset="42%" stopColor="#ff9252" stopOpacity=".4" />
+                <stop offset="100%" stopColor="#ff663b" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <path className="map-outline" d={map.outline} />
+            {map.rooms.map((room) => <path key={room} className="map-room" d={room} />)}
+            {!operatorPoints && utilityPoints.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="22" fill="url(#heat)" />)}
+            {Object.entries(map.zones).map(([key, zone]) => {
+              const site = /Site$/.test(key);
+              return <g key={key} className={site ? "site" : "map-label"}>
+                {site && <rect x={zone.x - 12} y={zone.y - 12} width="24" height="24" rx="4" />}
+                <text x={zone.x} y={site ? zone.y + 4 : zone.y - 13} textAnchor="middle">{site ? key[0].toUpperCase() : zone.name.toUpperCase()}</text>
+              </g>;
+            })}
+          </svg>
+          {groups.map(({ x, y, setups }, index) => {
+            const areas = [...new Set(setups.map((setup) => map.zones[setup.zone].name))].join(" and ");
+            const kills = setups.filter((setup) => setup.kill).length;
+            const label = setups.length === 1
+              ? `${areas}: setup at ${clock(setups[0].second)} elapsed${kills ? ", kill recorded" : ""}`
+              : `${areas}: ${setups.length} setups${kills ? `, ${kills} with a kill` : ""}`;
+            return <button key={`${x},${y}`} type="button"
+              className={`op-marker mono ${kills ? "marker-kill" : ""}`}
+              style={{ left: `${x / width * 100}%`, top: `${y / height * 100}%` }}
+              aria-label={label} aria-controls={detailsId} aria-expanded={selected === index}
+              onFocus={() => setSelected(index)} onClick={() => setSelected(index)}>
+              <span aria-hidden="true">{setups.length > 1 ? setups.length : "•"}</span>
+            </button>;
+          })}
+        </div>
+        <span className="map-scale mono" aria-hidden="true">MAP VIEW / 01</span>
+      </div>
+      {groups.length > 0 && <section className="marker-details" id={detailsId} aria-label="Operator setup details">
+        <span className="sr-only" role="status">{selectedGroup
+          ? `${selectedSetups.length} setup times near ${map.zones[selectedSetups[0].zone].name} are listed below the map.`
+          : ""}</span>
+        {selectedGroup ? <>
+          <h3>{selectedSetups.length} {selectedSetups.length === 1 ? "setup" : "setups"} at this spot</h3>
+          <span className="round-tag mono">{countLabel(new Set(selectedSetups.map((setup) => setup.roundId)).size)}</span>
+          <ul>
+            {selectedSetups.map((setup, index) => <li key={index}>
+              <span className="mono">{clock(setup.second)} elapsed</span>
+              <span>{map.zones[setup.zone].name}</span>
+              <span>{setup.kill ? "Kill recorded" : "Setup only"}</span>
+            </li>)}
+          </ul>
+        </> : <p>Focus or tap a marker to see setup times. Numbered markers group nearby setups.</p>}
+      </section>}
+    </>
   );
 }
 
@@ -191,11 +228,12 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
               <button type="button" aria-pressed={ability === "all"} onClick={() => setAbility("all")}>All utility</button>
               {abilityKeys.map((key) => <button key={key} type="button" aria-pressed={ability === key} onClick={() => setAbility(key)} title={abilities[key].agent}>{abilities[key].name}</button>)}
             </div>}
-            <TacticalMap map={map} points={current.points} operator={isOperator} />
+            <TacticalMap key={`${opponent.id}:${mapName}:${side}:${phase}:${view}`} map={map}
+              utilityPoints={isOwn ? own.points : utility.points} operatorPoints={isOperator ? operator.points : undefined} />
             {current.points.length === 0 && <p className="empty">No {isOperator ? "Operator setups" : "utility placements"} for these filters.</p>}
             <div className="map-footer">
               <div className="legend">
-                {isOperator ? <><span><i className="legend-setup" /> Setup</span><span><i className="legend-kill" /> Setup with kill</span></> :
+                {isOperator ? <><span><i className="legend-setup" /> Setup location</span><span><i className="legend-kill" /> Location with kill</span></> :
                   <><span>Low</span><i className="legend-heat" /><span>High density</span></>}
               </div>
               <span>{current.points.length} {isOperator ? "setups" : "placements"}</span>

@@ -7,6 +7,25 @@ export type ScoutMap = {
   zones: Record<"aEntry" | "aSite" | "mid" | "bSite" | "bEntry" | "aHold" | "midHold" | "bHold", Zone>;
 };
 
+export const mapViewBox = { width: 560, height: 350 };
+
+export function groupOperatorLocations<T extends Point>(points: T[]) {
+  const groups: (Point & { setups: T[] })[] = [];
+  for (const point of points) {
+    let closest: (typeof groups)[number] | undefined;
+    let distance = 42;
+    for (const group of groups) {
+      const offset = Math.hypot(point.x - group.x, point.y - group.y);
+      if (offset > distance) continue;
+      closest = group;
+      distance = offset;
+    }
+    if (closest) closest.setups.push(point);
+    else groups.push({ x: point.x, y: point.y, setups: [point] });
+  }
+  return groups;
+}
+
 export const maps = [
   {
     name: "Ascent",
