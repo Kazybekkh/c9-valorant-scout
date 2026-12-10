@@ -196,3 +196,11 @@ export function operatorMobility(points: ReturnType<typeof summarizeOperator>["p
   const repositioned = [...byRound.values()].filter((setups) => new Set(setups.map(({ zone }) => zone)).size > 1).length;
   return { opening, repositioned, rounds: byRound.size };
 }
+
+export function leadingOperatorHolds({ zones, points }: ReturnType<typeof summarizeOperator>) {
+  const topCount = zones[0]?.roundCount;
+  return zones.filter(({ roundCount }) => roundCount === topCount).map((hold) => ({
+    ...hold,
+    times: points.filter(({ zone }) => zone === hold.zone).map(({ second }) => second).sort((a, b) => a - b),
+  }));
+}

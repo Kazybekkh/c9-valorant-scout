@@ -5,7 +5,7 @@ import { Activity, ChevronDown, Clock3, Cloud, Crosshair, Database, Flag, Layers
 import { groupMapLocations, maps, mapViewBox, type ScoutMap } from "../lib/maps";
 import { oppositeSide, readFilters, updateFilterUrl, type Filters } from "../lib/filters";
 import { counterplay } from "../lib/coaching";
-import { abilities, habitImpact, operatorMobility, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type Round, type RoundPhase, type ScoutData } from "../lib/scouting";
+import { abilities, habitImpact, leadingOperatorHolds, operatorMobility, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type Round, type RoundPhase, type ScoutData } from "../lib/scouting";
 
 const views = [
   { id: "utility", name: "Opponent utility", icon: Layers3 },
@@ -171,10 +171,7 @@ function OperatorTiming({ summary, selectedSummary, full, map, phase, side, tota
   map: ScoutMap; phase: RoundPhase; side: Filters["side"]; total: number; bucket: number | null;
   selectBucket: (bucket: number | null) => void; ready: boolean;
 }) {
-  const topZone = selectedSummary.zones[0];
-  const leaders = topZone ? selectedSummary.zones.filter((zone) => zone.roundCount === topZone.roundCount) : [];
-  const holdTimes = selectedSummary.points.filter((point) => leaders.some((leader) => leader.zone === point.zone)).map((point) => point.second).sort((a, b) => a - b);
-  const quantile = (p: number) => holdTimes[Math.round((holdTimes.length - 1) * p)];
+  const leaders = leadingOperatorHolds(selectedSummary);
   const mobility = operatorMobility(full.points);
   const first = mobility.opening.map((point) => point.second).sort((a, b) => a - b);
   const withKill = full.points.filter((point) => point.kill).length;
@@ -202,15 +199,20 @@ function OperatorTiming({ summary, selectedSummary, full, map, phase, side, tota
         {full.points.length > 0 && <p>Kill recorded on <strong>{withKill}/{full.points.length}</strong> setups, not a shot conversion rate.</p>}
         {openingPicks.length > 0 && <p><strong>{openingPicks.length}</strong> opening {openingPicks.length === 1 ? "pick" : "picks"}{openingTimes.length > 0 && <> · median <strong>{clock(openingTimes[Math.floor(openingTimes.length / 2)])}</strong> elapsed</>}.</p>}
       </div>
-      {topZone && <div className="operator-counter">
-        <div className="eyebrow"><Target size={13} /> {leaders.length > 1 ? "TIED HOLDS" : topZone.roundCount > 1 ? "MOST REPEATED HOLD" : "OBSERVED HOLD"}</div>
-        <h3>{leaders.map(({ zone }) => zoneName(map, zone)).join(" / ")}</h3>
-        <PatternEvidence count={topZone.roundCount} />
-        <p>Median setup: <strong>{clock(quantile(.5))}</strong>. {holdTimes.length >= 4 ? `Middle half: ${timeRange(quantile(.25), quantile(.75))} elapsed.` : "Too few setups for a useful timing window."}</p>
-        <p>{side === "attack"
-          ? `On C9 defense, don't solo re-peek the angle at ${zoneName(map, topZone.zone)}. Break sight with a smoke and pair the retake swing.`
-          : `Before crossing into ${zoneName(map, topZone.zone)}, block the Operator's sightline around the observed window. If the angle is still covered, take another lane rather than dry-peeking.`}</p>
-      </div>}
+      {leaders.map(({ zone, roundCount, times }) => {
+        const quantile = (p: number) => times[Math.round((times.length - 1) * p)];
+        const window = times.length >= 4 ? timeRange(quantile(.25), quantile(.75)) : null;
+        const location = zoneName(map, zone);
+        return <div className="operator-counter" key={zone}>
+          <div className="eyebrow"><Target size={13} /> {leaders.length > 1 ? "TIED HOLD" : roundCount > 1 ? "MOST REPEATED HOLD" : "OBSERVED HOLD"}</div>
+          <h3>{location}</h3>
+          <PatternEvidence count={roundCount} />
+          <p>Median setup: <strong>{clock(quantile(.5))}</strong>. {window ? `Middle half: ${window} elapsed.` : "Too few setups for a useful timing window."}</p>
+          <p>{side === "attack"
+            ? `On C9 defense, don't solo re-peek the angle at ${location}. Break sight with a smoke and pair the retake swing.`
+            : `Before crossing into ${location}, block the Operator's sightline${window ? ` around ${window} elapsed` : ""}. If the angle is still covered, take another lane rather than dry-peeking.`}</p>
+        </div>;
+      })}
       {selectedSummary.zones.length > 0 && <div className="operator-counter">
         <div className="eyebrow"><MapPinned size={13} /> POSITION COVERAGE</div>
         <ul className="position-coverage">

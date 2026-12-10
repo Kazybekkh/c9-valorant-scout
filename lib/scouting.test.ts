@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { counterplay } from "./coaching.ts";
 import { oppositeSide, readFilters, updateFilterUrl } from "./filters.ts";
 import { groupMapLocations, maps } from "./maps.ts";
-import { getScoutData, habitImpact, operatorMobility, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
+import { getScoutData, habitImpact, leadingOperatorHolds, operatorMobility, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
 
 test("every opponent/map combination has repeatable sample data for both sides", () => {
   for (const opponent of opponents) {
@@ -67,6 +67,17 @@ test("round phase filters both teams' placements and the Operator timing bins", 
   assert.deepEqual(late.points.map((p) => p.second), [60, 100]);
   assert.deepEqual(late.bins.map(({ start, end, roundCount }) => [start, end, roundCount]), [[60, 79, 1], [80, 100, 1]]);
   assert.equal(late.roundCount, 1);
+});
+
+test("tied Operator holds keep their own setup times", () => {
+  const profile = summarizeOperator([
+    { ...rounds[0], events: [{ ...setup, second: 10 }, { ...setup, second: 72, zone: "midHold" }, { ...setup, zone: "bSite" }] },
+    { ...rounds[1], events: [{ ...setup, second: 8 }, { ...setup, second: 69, zone: "midHold" }] },
+  ]);
+  assert.deepEqual(leadingOperatorHolds(profile), [
+    { zone: "aEntry", roundCount: 2, times: [8, 10] },
+    { zone: "midHold", roundCount: 2, times: [69, 72] },
+  ]);
 });
 
 test("overlapping Operator setups share a marker without losing times, kills, or round IDs", () => {
