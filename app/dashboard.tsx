@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Activity, ArrowUpRight, ChevronDown, Clock3, Cloud, Crosshair, Database, Flag, Layers3, MapPinned, Radar, ScanLine, Shield, Target } from "lucide-react";
 import { maps, type ScoutMap } from "../lib/maps";
-import { abilities, opponents, summarizeOperator, summarizeUtility, type Ability, type ScoutData, type Side } from "../lib/scouting";
+import { abilities, opponents, roundPhases, summarizeOperator, summarizeUtility, type Ability, type RoundPhase, type ScoutData, type Side } from "../lib/scouting";
 
 const views = [
   { id: "utility", name: "Opponent utility", icon: Layers3 },
@@ -11,6 +11,8 @@ const views = [
   { id: "cloud9", name: "Cloud9 predictability", icon: Shield },
 ] as const;
 const abilityKeys = Object.keys(abilities) as Ability[];
+const phaseKeys = Object.keys(roundPhases) as RoundPhase[];
+const minPatternRounds = 5;
 type MapPoint = { x: number; y: number; zone: keyof ScoutMap["zones"]; second: number; kill?: boolean };
 const countLabel = (count: number) => `Based on ${count} ${count === 1 ? "round" : "rounds"}`;
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -32,6 +34,7 @@ function TacticalMap({ map, points, operator }: { map: ScoutMap; points: MapPoin
         </defs>
         <path className="map-outline" d={map.outline} />
         {map.rooms.map((room) => <path key={room} className="map-room" d={room} />)}
+        {!operator && points.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="22" fill="url(#heat)" />)}
         {Object.entries(map.zones).map(([key, zone]) => {
           const site = /Site$/.test(key);
           return <g key={key} className={site ? "site" : "map-label"}>
@@ -39,15 +42,21 @@ function TacticalMap({ map, points, operator }: { map: ScoutMap; points: MapPoin
             <text x={zone.x} y={site ? zone.y + 4 : zone.y - 13} textAnchor="middle">{site ? key[0].toUpperCase() : zone.name.toUpperCase()}</text>
           </g>;
         })}
-        {points.map((p, i) => operator
-          ? <circle key={i} cx={p.x} cy={p.y} r={p.kill ? 4 : 3} className={p.kill ? "op-kill" : "op-setup"}>
+        {operator && points.map((p, i) =>
+          <circle key={i} cx={p.x} cy={p.y} r={p.kill ? 4 : 3} className={p.kill ? "op-kill" : "op-setup"}>
             <title>{map.zones[p.zone].name} · {clock(p.second)} elapsed{p.kill ? " · kill recorded" : ""}</title>
-          </circle>
-          : <circle key={i} cx={p.x} cy={p.y} r="22" fill="url(#heat)" />)}
+          </circle>)}
       </svg>
       <span className="map-scale mono" aria-hidden="true">MAP VIEW / 01</span>
     </div>
   );
+}
+
+function PatternEvidence({ count }: { count: number }) {
+  return <div className="pattern-evidence">
+    <span className="round-tag mono">{countLabel(count)}</span>
+    {count < minPatternRounds && <p className="sample-caveat"><strong>Small sample:</strong> fewer than {minPatternRounds} rounds. Treat this as a lead, not a reliable pattern.</p>}
+  </div>;
 }
 
 function Tendencies({ rows, map, own }: { rows: ReturnType<typeof summarizeUtility>["tendencies"]; map: ScoutMap; own: boolean }) {
@@ -67,7 +76,7 @@ function Tendencies({ rows, map, own }: { rows: ReturnType<typeof summarizeUtili
             <div>
               <div className="tendency-category mono">{ability.agent} / {ability.name}</div>
               <h3>{map.zones[row.zone].name}</h3>
-              <span className="round-tag mono">{countLabel(row.roundCount)}</span>
+              <PatternEvidence count={row.roundCount} />
               <p>{own ? `Vary the ${ability.name.toLowerCase()} position at ${map.zones[row.zone].name}, or skip it occasionally to punish a pre-clear.` : ability.counter}</p>
             </div>
           </li>;
@@ -77,7 +86,7 @@ function Tendencies({ rows, map, own }: { rows: ReturnType<typeof summarizeUtili
   );
 }
 
-function OperatorTiming({ summary, map }: { summary: ReturnType<typeof summarizeOperator>; map: ScoutMap }) {
+function OperatorTiming({ summary, map, phase }: { summary: ReturnType<typeof summarizeOperator>; map: ScoutMap; phase: RoundPhase }) {
   const highest = Math.max(1, ...summary.bins.map((bin) => bin.setupCount));
   const topZone = summary.zones[0];
   const holdTimes = summary.points.filter((point) => point.zone === topZone?.zone).map((point) => point.second);
@@ -86,7 +95,7 @@ function OperatorTiming({ summary, map }: { summary: ReturnType<typeof summarize
       <div className="panel-heading">
         <div className="eyebrow"><Clock3 size={13} /> ROUND TIMING</div>
         <h2>When the Operator sets up</h2>
-        <p>Elapsed time after the barriers drop.</p>
+        <p>Elapsed time after the barriers drop{phase === "all" ? "." : ` · ${roundPhases[phase].name.toLowerCase()} round only.`}</p>
       </div>
       <ul className="time-list">
         {summary.bins.map((bin) => <li key={bin.start}>
@@ -96,10 +105,10 @@ function OperatorTiming({ summary, map }: { summary: ReturnType<typeof summarize
         </li>)}
       </ul>
       {topZone && <div className="operator-counter">
-        <div className="eyebrow"><Target size={13} /> MOST REPEATED HOLD</div>
+        <div className="eyebrow"><Target size={13} /> {topZone.roundCount > 1 ? "MOST REPEATED HOLD" : "OBSERVED HOLD"}</div>
         <h3>{map.zones[topZone.zone].name}</h3>
-        <span className="round-tag mono">{countLabel(topZone.roundCount)}</span>
-        <p>Observed between {clock(Math.min(...holdTimes))} and {clock(Math.max(...holdTimes))} elapsed.</p>
+        <PatternEvidence count={topZone.roundCount} />
+        <p>Observed {Math.min(...holdTimes) === Math.max(...holdTimes) ? `at ${clock(holdTimes[0])}` : `between ${clock(Math.min(...holdTimes))} and ${clock(Math.max(...holdTimes))}`} elapsed.</p>
         <p>Smoke the sightline before crossing, or pressure another lane to force the Operator to move.</p>
       </div>}
     </aside>
@@ -110,15 +119,16 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
   const [opponentId, setOpponentId] = useState<string>(opponents[0].id);
   const [mapName, setMapName] = useState<string>(maps[0].name);
   const [side, setSide] = useState<Side | "all">("all");
+  const [phase, setPhase] = useState<RoundPhase>("all");
   const [view, setView] = useState<(typeof views)[number]["id"]>("utility");
   const [ability, setAbility] = useState<Ability | "all">("all");
   const opponent = opponents.find((team) => team.id === opponentId) ?? opponents[0];
   const map = maps.find((item) => item.name === mapName) ?? maps[0];
   const data = matchups[`${opponent.id}:${map.name}`];
   const rounds = data.rounds.filter((round) => side === "all" || round.side === side);
-  const utility = summarizeUtility(rounds, "opponent", ability);
-  const own = summarizeUtility(rounds, "cloud9", ability);
-  const operator = summarizeOperator(rounds);
+  const utility = summarizeUtility(rounds, "opponent", ability, phase);
+  const own = summarizeUtility(rounds, "cloud9", ability, phase);
+  const operator = summarizeOperator(rounds, phase);
   const isOperator = view === "operator";
   const isOwn = view === "cloud9";
   const current = isOperator ? operator : isOwn ? own : utility;
@@ -154,6 +164,12 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
           <label className="filter"><span className="mono">OPPONENT SIDE</span><span className="filter-control"><Shield size={16} /><select value={side} onChange={(event) => setSide(event.target.value as Side | "all")}>
             <option value="all">Both sides</option><option value="attack">Attack</option><option value="defense">Defense</option>
           </select><ChevronDown size={15} /></span></label>
+          <label className="filter"><span className="mono">ROUND TIME</span><span className="filter-control"><Clock3 size={16} /><select value={phase} onChange={(event) => setPhase(event.target.value as RoundPhase)}>
+            {phaseKeys.map((key) => {
+              const { name, start, end } = roundPhases[key];
+              return <option key={key} value={key}>{key === "all" ? name : `${name} · ${clock(start)}–${clock(end)}`}</option>;
+            })}
+          </select><ChevronDown size={15} /></span></label>
           <div className="round-total"><Activity size={19} /><div><strong>{rounds.length}</strong><span className="mono">ROUNDS IN VIEW</span></div></div>
         </section>
 
@@ -185,7 +201,7 @@ export default function Dashboard({ matchups }: { matchups: Record<string, Scout
               <span>{current.points.length} {isOperator ? "setups" : "placements"}</span>
             </div>
           </section>
-          {isOperator ? <OperatorTiming summary={operator} map={map} /> :
+          {isOperator ? <OperatorTiming summary={operator} map={map} phase={phase} /> :
             <Tendencies rows={(isOwn ? own : utility).tendencies.filter((row) => row.roundCount > 1).slice(0, 3)} map={map} own={isOwn} />}
         </div>
 

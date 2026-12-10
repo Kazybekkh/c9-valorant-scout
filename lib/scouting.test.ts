@@ -48,3 +48,19 @@ test("Operator timing counts setups and distinct rounds per bin and area separat
     [[2, 1], [1, 1], [0, 0], [0, 0], [1, 1]]);
   assert.deepEqual(profile.zones, [{ zone: "aEntry", roundCount: 1 }, { zone: "midHold", roundCount: 1 }]);
 });
+
+test("round phase filters both teams' placements and the Operator timing bins", () => {
+  const phaseRounds: Round[] = [{ ...rounds[0], events: [
+    wire, { ...wire, second: 20 }, { ...wire, second: 59 }, { ...wire, second: 60 },
+    { ...wire, team: "cloud9", second: 60 },
+    setup, { ...setup, second: 20 }, { ...setup, second: 59 }, { ...setup, second: 60 }, { ...setup, second: 100 },
+  ] }];
+  assert.deepEqual(summarizeUtility(phaseRounds, "opponent", "trapwire", "early").points.map((p) => p.second), [19]);
+  assert.deepEqual(summarizeUtility(phaseRounds, "opponent", "trapwire", "mid").points.map((p) => p.second), [20, 59]);
+  assert.equal(summarizeUtility(phaseRounds, "cloud9", "all", "early").roundCount, 0);
+  assert.equal(summarizeUtility(phaseRounds, "cloud9", "all", "late").roundCount, 1);
+  const late = summarizeOperator(phaseRounds, "late");
+  assert.deepEqual(late.points.map((p) => p.second), [60, 100]);
+  assert.deepEqual(late.bins.map(({ start, end, roundCount }) => [start, end, roundCount]), [[60, 79, 1], [80, 100, 1]]);
+  assert.equal(late.roundCount, 1);
+});

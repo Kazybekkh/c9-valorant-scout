@@ -16,6 +16,13 @@ export const abilities = {
 
 export type Ability = keyof typeof abilities;
 export type Side = "attack" | "defense";
+export const roundPhases = {
+  all: { name: "Full round", start: 0, end: 100 },
+  early: { name: "Early", start: 0, end: 19 },
+  mid: { name: "Mid", start: 20, end: 59 },
+  late: { name: "Late", start: 60, end: 100 },
+} as const;
+export type RoundPhase = keyof typeof roundPhases;
 type Team = "opponent" | "cloud9";
 type ZoneKey = keyof ScoutMap["zones"];
 type Location = { zone: ZoneKey; x: number; y: number };
@@ -66,8 +73,10 @@ const sampleSource: ScoutSource = (opponentId, mapName) => {
           order === 1 && group.zone === "aEntry" ? "mid" : order === 2 && group.zone === "bSite" ? "aSite" : group.zone;
         if (random() < group.rate * (defending ? 1 : 0.56)) {
           const zone = random() < 0.87 ? preferred : "mid";
-          events.push({ ...location(zone, 41), kind: "utility", ability: group.ability, team,
-            second: Math.floor(random() * (defending ? 22 : 36)) + (defending ? 0 : 24) });
+          const late = random() < (defending ? 0.09 : 0.23);
+          const second = late ? 60 + Math.floor(random() * 39) :
+            Math.floor(random() * (defending ? 22 : 36)) + (defending ? 0 : 24);
+          events.push({ ...location(zone, 41), kind: "utility", ability: group.ability, team, second });
         }
       }
     }
@@ -89,13 +98,17 @@ const sampleSource: ScoutSource = (opponentId, mapName) => {
 
 export const getScoutData: ScoutSource = sampleSource;
 
-export function summarizeUtility(rounds: Round[], team: Team, ability: Ability | "all" = "all") {
+function inPhase(second: number, phase: RoundPhase) {
+  return phase === "all" || (second >= roundPhases[phase].start && second <= roundPhases[phase].end);
+}
+
+export function summarizeUtility(rounds: Round[], team: Team, ability: Ability | "all" = "all", phase: RoundPhase = "all") {
   const points: (Event & { kind: "utility" })[] = [];
   const matchingRounds = new Set<string>();
   const groups = new Map<string, { ability: Ability; zone: ZoneKey; roundIds: Set<string> }>();
   for (const round of rounds) {
     for (const event of round.events) {
-      if (event.kind !== "utility" || event.team !== team || (ability !== "all" && ability !== event.ability)) continue;
+      if (event.kind !== "utility" || event.team !== team || (ability !== "all" && ability !== event.ability) || !inPhase(event.second, phase)) continue;
       matchingRounds.add(round.id);
       points.push(event);
       const key = `${event.ability}:${event.zone}`;
@@ -109,7 +122,7 @@ export function summarizeUtility(rounds: Round[], team: Team, ability: Ability |
   return { points, roundCount: matchingRounds.size, tendencies };
 }
 
-export function summarizeOperator(rounds: Round[]) {
+export function summarizeOperator(rounds: Round[], phase: RoundPhase = "all") {
   const points: (Event & { kind: "operator" })[] = [];
   const matchingRounds = new Set<string>();
   const bins = Array.from({ length: 5 }, (_, i) =>
@@ -117,7 +130,7 @@ export function summarizeOperator(rounds: Round[]) {
   const zones = new Map<ZoneKey, Set<string>>();
   for (const round of rounds) {
     for (const event of round.events) {
-      if (event.kind !== "operator" || event.team !== "opponent") continue;
+      if (event.kind !== "operator" || event.team !== "opponent" || !inPhase(event.second, phase)) continue;
       points.push(event);
       matchingRounds.add(round.id);
       const bin = bins[Math.min(bins.length - 1, Math.floor(event.second / 20))];
@@ -130,7 +143,8 @@ export function summarizeOperator(rounds: Round[]) {
   }
   return {
     points, roundCount: matchingRounds.size,
-    bins: bins.map(({ start, end, setupCount, roundIds }) => ({ start, end, setupCount, roundCount: roundIds.size })),
+    bins: bins.filter(({ start }) => inPhase(start, phase))
+      .map(({ start, end, setupCount, roundIds }) => ({ start, end, setupCount, roundCount: roundIds.size })),
     zones: [...zones].map(([zone, roundIds]) => ({ zone, roundCount: roundIds.size })).sort((a, b) => b.roundCount - a.roundCount),
   };
 }
