@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { maps } from "./maps.ts";
+import { getScoutData, opponents, summarizeOperator, summarizeUtility, type Round } from "./scouting.ts";
+
+test("every opponent/map combination has repeatable sample data for both sides", () => {
+  for (const opponent of opponents) {
+    for (const map of maps) {
+      const data = getScoutData(opponent.id, map.name);
+      assert.equal(data.source, "sample");
+      assert.deepEqual(data, getScoutData(opponent.id, map.name));
+      assert.equal(new Set(data.rounds.map((round) => round.id)).size, 48);
+      assert.equal(data.rounds.filter((round) => round.side === "defense").length, 24);
+      assert.ok(summarizeUtility(data.rounds, "opponent").roundCount > 0);
+      assert.ok(summarizeUtility(data.rounds, "cloud9").roundCount > 0);
+      assert.ok(summarizeOperator(data.rounds).roundCount > 0);
+    }
+  }
+});
+
+const baseline = { zone: "aEntry", x: 100, y: 110, second: 19, team: "opponent" } as const;
+const wire = { ...baseline, kind: "utility", ability: "trapwire" } as const;
+const setup = { ...baseline, kind: "operator", player: "Sniper", kill: false } as const;
+const rounds: Round[] = [
+  { id: "first", side: "defense", winner: "cloud9", events: [
+    wire, { ...wire, second: 21 }, { ...wire, ability: "spycam", zone: "bSite" },
+    { ...wire, team: "cloud9" }, setup, { ...setup, second: 18 }, { ...setup, second: 20 },
+  ] },
+  { id: "second", side: "attack", winner: "opponent", events: [
+    wire, { ...setup, second: 100, zone: "midHold", kill: true }, { ...setup, team: "cloud9" },
+  ] },
+];
+
+test("utility filters separate teams and count distinct rounds, not placements", () => {
+  const opponent = summarizeUtility(rounds, "opponent", "trapwire");
+  assert.equal(opponent.points.length, 3);
+  assert.equal(opponent.roundCount, 2);
+  assert.deepEqual(opponent.tendencies, [{ ability: "trapwire", zone: "aEntry", roundCount: 2 }]);
+  assert.equal(summarizeUtility(rounds, "cloud9", "trapwire").roundCount, 1);
+  assert.equal(summarizeUtility(rounds, "opponent", "alarmbot").roundCount, 0);
+});
+
+test("Operator timing counts setups and distinct rounds per bin and area separately", () => {
+  const profile = summarizeOperator(rounds);
+  assert.equal(profile.roundCount, 2);
+  assert.equal(profile.points.length, 4);
+  assert.deepEqual(profile.bins.map(({ setupCount, roundCount }) => [setupCount, roundCount]),
+    [[2, 1], [1, 1], [0, 0], [0, 0], [1, 1]]);
+  assert.deepEqual(profile.zones, [{ zone: "aEntry", roundCount: 1 }, { zone: "midHold", roundCount: 1 }]);
+});
