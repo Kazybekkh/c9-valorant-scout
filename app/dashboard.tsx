@@ -88,7 +88,7 @@ function TacticalMap({ map, utilityPoints, operatorPoints, focusedZone }: {
               style={{ left: `${x / width * 100}%`, top: `${y / height * 100}%` }}
               aria-label={`${label}. ${countLabel(roundCount)}${openings ? `. ${openings} opening ${openings === 1 ? "pick" : "picks"}` : ""}`}
               title={`${label} · ${[...setups].sort((a, b) => a.second - b.second).map((setup) => clock(setup.second)).join(", ")} elapsed`} aria-controls={detailsId} aria-expanded={selected === index}
-              onFocus={() => setSelected(index)} onClick={() => setSelected(index)} onMouseEnter={() => setSelected(index)}>
+              onClick={() => setSelected(index)} onMouseEnter={() => setSelected(index)}>
               <span aria-hidden="true">{operatorPoints ? roundCount : setups.length > 1 ? setups.length : "•"}</span>
             </button>;
           })}
@@ -110,7 +110,7 @@ function TacticalMap({ map, utilityPoints, operatorPoints, focusedZone }: {
               <small className="round-reference mono">Round {setup.roundId}{setup.match && ` · ${setup.match.date} · Patch ${setup.match.patch}`}</small>
             </li>)}
           </ul>
-        </> : <p>Hover, focus, or tap a marker for times and round details. {operatorPoints ? "Marker numbers are distinct rounds; lines show approximate aim." : "Numbered markers group nearby placements."}</p>}
+        </> : <p>Hover, click, tap, or press Enter on a marker for times and round details. {operatorPoints ? "Marker numbers are distinct rounds; lines show approximate aim." : "Numbered markers group nearby placements."}</p>}
       </section>}
     </>
   );
